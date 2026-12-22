@@ -53,6 +53,7 @@ memory and does not persist the result as a saved package cube.
 \item named character vector: names are old labels, values are new labels
 \item list: names are new labels, elements are character vectors of old labels
 \item factor: length == number of old labels; levels are new labels
+\item on age dimensions: numeric cut points, unnamed character interval labels, agecraft interval vectors or age schemes, using the exact coverage checks of \code{\link[=group_ages]{group_ages()}}. Named character mappings retain their existing meaning.
 }
 
 Old labels not present in \code{groups} are dropped.
