@@ -49,13 +49,13 @@ Imports:
     stringr,
     scales,
     Matrix,
-    agecraft (>= 0.1.0.9021),
+    agecraft (>= 0.1.0.9007),
     yaml,
     memoise,
     digest,
     rhdf5,
     data.table
-Remotes: RussJones007/agecraft@v0.1.0.9025
+Remotes: RussJones007/agecraft@03d7f7ab686fbe65070890d330ddc5eb31754057
 Suggests: 
     knitr,
     rmarkdown,
