@@ -1,3 +1,10 @@
+# Development: Agecraft interval integration
+
+- `group_ages()` accepts `by` (numeric cuts, character intervals, Agecraft intervals or schemes), with `age_groups` retained as an alias.
+- `collapse_dim()` accepts interval definitions on age-semantic dimensions. Agecraft supplies parsing, containment and coverage comparisons. Partial population coverage is no longer mislabeled as an exact aggregate.
+- Population views store canonical interval snapshots; fixed-width construction remains in Agecraft.
+- Pin Agecraft to the verified main-branch API; review the pin after the upstream width-construction update.
+
 # tarr.pop 0.0.0.9231 (development version)
 
 Changes since development version 0.0.0.9230.
