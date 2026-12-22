@@ -283,7 +283,19 @@ test_that("age convenience builder records exactly the existing operation", {
   expect_identical(via_helper@operations, via_step@operations)
   expect_identical(view@operations, list())
   expect_view_matches(open_poparray_view(via_helper), open_poparray_view(via_step))
-  expect_error(view_group_ages(view, 1:5), "character")
+  via_cuts <- view_group_ages(view, by = c(0, 10, Inf))
+  expect_identical(via_cuts@operations, via_helper@operations)
+  scheme <- agecraft::age_scheme(
+    stats::setNames(agecraft::as_age_interval(c(0, 10, Inf), unit = "year"),
+      c("child", "older")), id = "example", name = "Example")
+  via_scheme <- view_group_ages(view, by = scheme)
+  expect_true(pa_view_plain(via_scheme@operations))
+  expect_match(via_scheme@operations[[1]]$args$scheme_note, "id=example")
+  path <- tempfile(fileext = ".rds")
+  save_poparray_view(via_scheme, path)
+  expect_equal(as.array(open_poparray_view(read_poparray_view(path))),
+    as.array(open_poparray_view(via_helper)))
+  expect_error(view_group_ages(view, 5), "single numeric width")
 })
 
 test_that("renaming and relocating before grouping preserve metadata at each step", {
