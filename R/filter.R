@@ -416,53 +416,12 @@ tp_eval_ordered_numeric <- function(vec, op, rhs) {
 }
 
 tp_age_bounds <- function(labels) {
-  # Parse age labels into half-open intervals [start, end)
-  # "37"  -> [37, 38)
-  # "5-9" -> [5, 10)
-  # "85+" -> [85, Inf)
-  # "All" -> [0, Inf)
   stopifnot(is.character(labels))
-  
-  start <- rep(NA_real_, length(labels))
-  end   <- rep(NA_real_, length(labels))
-  
-  is_all <- stringr::str_detect(labels, stringr::regex("^all$", ignore_case = TRUE))
-  is_plus <- stringr::str_detect(labels, "\\+")
-  is_range <- stringr::str_detect(labels, "-")
-  is_single <- stringr::str_detect(labels, "^\\d+$")
-  
-  if (any(is_all)) {
-    start[is_all] <- 0
-    end[is_all] <- Inf
+  intervals <- agecraft::as_age_interval(labels, unit = "year")
+  if (anyNA(ivs::iv_start(intervals)) || anyNA(ivs::iv_end(intervals))) {
+    stop("Unrecognized or missing age interval labels.", call. = FALSE)
   }
-  
-  if (any(is_plus)) {
-    start[is_plus] <- as.numeric(stringr::str_extract(labels[is_plus], "^\\d+"))
-    end[is_plus] <- Inf
-  }
-  
-  if (any(is_range)) {
-    a <- as.numeric(stringr::str_extract(labels[is_range], "^\\d+"))
-    b <- as.numeric(stringr::str_extract(labels[is_range], "\\d+$"))
-    start[is_range] <- a
-    end[is_range] <- b + 1
-  }
-  
-  if (any(is_single)) {
-    a <- as.numeric(labels[is_single])
-    start[is_single] <- a
-    end[is_single] <- a + 1
-  }
-  
-  if (anyNA(start) || anyNA(end)) {
-    bad <- labels[is.na(start) | is.na(end)]
-    stop(
-      "Unrecognized age.char label(s): ", paste0("'", unique(bad), "'", collapse = ", "),
-      ".", call. = FALSE
-    )
-  }
-  
-  list(start = start, end = end)
+  list(start = ivs::iv_start(intervals), end = ivs::iv_end(intervals))
 }
 
 tp_eval_age_bounds <- function(start, end, op, rhs) {
