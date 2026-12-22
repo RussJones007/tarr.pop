@@ -93,13 +93,28 @@ new_poparray_view <- function(source_series_id, view_id, description = "",
 #'   names as names and old names as values. `relocate` takes `dimensions`, a
 #'   complete character vector in desired order. Other operations take their
 #'   existing exported function arguments, excluding the input population array.
-#'   `group_ages` requires character age labels; closures are not supported.
+#'   Age grouping accepts Agecraft definitions or numeric cut points and stores
+#'   a canonical character interval snapshot; closures are not supported.
 #' @return A new validated view definition. Invalid dimension references or
 #'   aggregation semantics are checked when replayed, not when recorded.
 #' @export
 view_step <- function(view, op, ...) {
   pa_assert_view(view)
   args <- list(...)
+  # Store a snapshot of the actual intervals, not a live Agecraft scheme.
+  if (identical(op, "group_ages")) {
+    if (!is.null(args$by) && !is.null(args$age_groups)) cli::cli_abort("Supply only one of by and age_groups.")
+    definition <- if (!is.null(args$by)) args$by else args$age_groups
+    args$by <- NULL
+    note <- pa_age_scheme_note(definition)
+    if (!is.null(note)) args$scheme_note <- note
+    args$age_groups <- unname(as.character(pa_normalize_age_intervals(definition)))
+  }
+  if (identical(op, "collapse_dim") && pa_is_age_definition(args$groups)) {
+    note <- pa_age_scheme_note(args$groups)
+    if (!is.null(note)) args$scheme_note <- note
+    args$groups <- unname(as.character(pa_normalize_age_intervals(args$groups)))
+  }
   pa_validate_view_step(list(op = op, args = args))
   defaults <- switch(op,
     collapse_dim = list(keep_empty = FALSE, name = NULL, strict = TRUE,
@@ -140,15 +155,18 @@ view_filter <- function(view, ..., .strict = TRUE) {
 #' age labels without reading population values. Replay delegates to
 #' [group_ages()], retaining its interval, applicability, and overlap checks.
 #' @param view A `poparray_view`.
-#' @param age_groups Character vector of target age interval labels.
+#' @param by Numeric cut points, character labels, an age interval vector or age scheme.
+#' @param age_groups Backward-compatible alias for by.
 #' @param dimension_name Name of the age dimension at this point in the recipe.
 #' @param keep_empty,strict,allow_overlap Passed to [group_ages()] during replay.
 #' @return A validated `poparray_view` definition with an added age-grouping step.
 #' @export
-view_group_ages <- function(view, age_groups, dimension_name = "age.char",
+view_group_ages <- function(view, by = NULL, dimension_name = "age.char",
                             keep_empty = FALSE, strict = TRUE,
-                            allow_overlap = FALSE) {
-  view_step(view, "group_ages", age_groups = age_groups,
+                            allow_overlap = FALSE, age_groups = NULL) {
+  if (!is.null(by) && !is.null(age_groups)) cli::cli_abort("Supply only one of by and age_groups.")
+  if (is.null(by)) by <- age_groups
+  view_step(view, "group_ages", by = by,
     dimension_name = dimension_name, keep_empty = keep_empty,
     strict = strict, allow_overlap = allow_overlap)
 }
@@ -345,9 +363,9 @@ pa_validate_view_step <- function(step) {
   }
   allowed <- list(filter = c("predicates", ".strict"), subset = "indices",
     select = "dimensions", rename = "mapping", relocate = "dimensions",
-    collapse_dim = c("dim", "groups", "keep_empty", "name", "strict", "allow_overlap", "drop"),
+    collapse_dim = c("dim", "groups", "keep_empty", "name", "strict", "allow_overlap", "drop", "scheme_note"),
     collapse_all = c("dim", "label", "strict", "allow_overlap", "drop"),
-    group_ages = c("age_groups", "dimension_name", "keep_empty", "strict", "allow_overlap"))
+    group_ages = c("age_groups", "dimension_name", "keep_empty", "strict", "allow_overlap", "scheme_note"))
   checkmate::assert_choice(step$op, names(allowed))
   a <- step$args
   if (!is.list(a) || (length(a) && (is.null(names(a)) || anyNA(names(a)) ||
@@ -374,6 +392,7 @@ pa_validate_view_step <- function(step) {
     checkmate::assert_list(a$indices, names = "unique")
     invisible(lapply(a$indices, checkmate::assert_character, any.missing = FALSE))
   }
+  if (!is.null(a$scheme_note)) checkmate::assert_string(a$scheme_note)
   if (step$op == "group_ages") checkmate::assert_character(a$age_groups, any.missing = FALSE, min.len = 1)
   if (step$op == "collapse_dim") {
     if (is.list(a$groups)) {
@@ -381,7 +400,7 @@ pa_validate_view_step <- function(step) {
       invisible(lapply(a$groups, checkmate::assert_character, any.missing = FALSE))
     } else {
       checkmate::assert_character(a$groups, any.missing = FALSE, min.len = 1)
-      if (is.null(names(a$groups))) cli::cli_abort("Groups must be a named character mapping or named list.")
+      if (is.null(names(a$groups))) pa_normalize_age_intervals(a$groups)
     }
   }
   if (step$op == "filter") {
@@ -392,7 +411,9 @@ pa_validate_view_step <- function(step) {
 }
 pa_replay_view_step <- function(x, step) {
   a <- step$args
-  switch(step$op,
+  scheme_note <- a$scheme_note
+  a$scheme_note <- NULL
+  out <- switch(step$op,
     filter = {
       idx <- stats::setNames(rep(list(TRUE), length(dim(x))), names(dimnames(x)))
       for (pred in a$predicates) {
@@ -421,4 +442,15 @@ pa_replay_view_step <- function(x, step) {
     collapse_all = do.call(collapse_all, c(list(x = x), a)),
     group_ages = do.call(group_ages, c(list(pop = x), a)),
     cli::cli_abort("Unsupported view operation."))
+  if (!is.null(scheme_note)) {
+    dim_name <- if (step$op == "group_ages") a$dimension_name else
+      if (!is.null(a$name)) a$name else a$dim
+    if (dim_name %in% names(dimnames(out))) {
+      sem <- dim_semantics(out)
+      sem[[dim_name]] <- pa_update_dim_semantics(sem[[dim_name]],
+        notes = c(sem[[dim_name]]@notes, scheme_note))
+      dim_semantics(out) <- sem
+    }
+  }
+  out
 }
