@@ -38,6 +38,9 @@
 #' - named character vector: names are old labels, values are new labels
 #' - list: names are new labels, elements are character vectors of old labels
 #' - factor: length == number of old labels; levels are new labels
+#' - on age dimensions: numeric cut points, unnamed character interval labels,
+#'   agecraft interval vectors or age schemes, using the exact coverage checks
+#'   of [group_ages()]. Named character mappings retain their existing meaning.
 #'
 #' Old labels not present in `groups` are dropped.
 #' With applicability metadata, each schema uses only mapped source labels
@@ -157,6 +160,10 @@ collapse_dim_poparray_impl <- function(x,
   # ---- 2) Normalize groups -> mapping old -> new ----
   # normalize_groups() should return a character vector same length as old_labels:
   # each element is the new group name, or NA if unmapped.
+  if (pa_is_age_definition(groups)) {
+    groups <- pa_age_group_mapping(x, dim_nm, groups, keep_empty)
+  }
+  age_scheme_note <- attr(groups, "pa_age_scheme_note", exact = TRUE)
   schema_groups <- attr(groups, "pa_schema_groups", exact = TRUE)
   map_old_to_new <- if (is.null(schema_groups)) normalize_groups(groups, old_labels) else
     stats::setNames(rep(schema_groups$new_levels[[1L]], length(old_labels)), old_labels)
@@ -189,6 +196,8 @@ collapse_dim_poparray_impl <- function(x,
   
   # stable new levels (in appearance order)
   new_levels <- unique(new_for_old_keep)
+  age_target_levels <- attr(groups, "pa_age_target_levels", exact = TRUE)
+  if (!is.null(age_target_levels)) new_levels <- age_target_levels
   if (keep_empty) {
     # keep declared levels even when no old label maps to them.
     all_levels <- defined_group_levels(groups)
@@ -256,12 +265,12 @@ collapse_dim_poparray_impl <- function(x,
   
   plan <- list(dn = dn, k = k, dim_nm = dim_nm, keep = keep,
     new_levels = new_levels, g = g, schema_plan = schema_plan, M = M,
-    drop_target = drop_target)
+    drop_target = drop_target, age_scheme_note = age_scheme_note)
   }
   if (prepare_only) return(plan)
   dn <- plan$dn; k <- plan$k; dim_nm <- plan$dim_nm; keep <- plan$keep
   new_levels <- plan$new_levels; g <- plan$g; schema_plan <- plan$schema_plan
-  M <- plan$M; drop_target <- plan$drop_target
+  M <- plan$M; drop_target <- plan$drop_target; age_scheme_note <- plan$age_scheme_note
   # ---- 4) Permute so target dim is last, and subset to kept labels ----
   a <- x
   nd <- length(dim(a))
@@ -361,6 +370,10 @@ collapse_dim_poparray_impl <- function(x,
       before_dimnames = dn, after_dimnames = dn_kept)
   } else {
     dsem <- subset_dim_semantics(dsem, dn, dn_kept)
+  }
+  if (!is.null(age_scheme_note)) {
+    dsem[[dim_nm]] <- pa_update_dim_semantics(dsem[[dim_nm]],
+      notes = c(dsem[[dim_nm]]@notes, age_scheme_note))
   }
   if (!is.null(name) && is.character(name) && length(name) == 1L && dim_nm %in% names(dsem)) {
     names(dsem)[names(dsem) == dim_nm] <- name
