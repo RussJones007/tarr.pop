@@ -59,17 +59,23 @@ test_that("group_ages matches collapse_dim age specialization", {
   expect_equal(dimnames(grouped), dimnames(collapsed))
 })
 
-test_that("group_ages accepts agecraft preset breaks and preserves totals", {
+test_that("agecraft schemes use exact source coverage", {
   pa <- make_group_ages_fixture()
-  out <- group_ages(pa, agecraft::age_interval_presets$ILI)
-
-  expect_identical(dimnames(out)$age.char, c("0-4", "5-24"))
-  expect_true(tarr.pop:::is_hdf5_backed_delayed(out))
-  expect_equal(time_role(out), time_role(pa))
-  expect_equal(area_role(out), area_role(pa))
-  expect_equal(as.array(out)[, , 1], as.array(pa)[, , 1])
-  expect_equal(as.array(out)[, , 2], as.array(pa)[, , 2] + as.array(pa)[, , 3])
-  expect_silent(validate_poparray(out))
+  scheme <- agecraft::age_scheme(
+    stats::setNames(agecraft::as_age_interval(c(0, 10, 15), unit = "year"),
+      c("child", "older child")), id = "example", name = "Example")
+  expected <- group_ages(pa, by = c(0, 10, 15))
+  expect_equal(as.array(group_ages(pa, by = scheme)), as.array(expected))
+  expect_equal(as.array(collapse_dim(pa, "age.char", scheme)), as.array(expected))
+  expect_equal(as.array(collapse_dim(pa, "age.char", c(0, 10, 15))), as.array(expected))
+  expect_equal(as.array(collapse_dim(pa, "age.char", c("0-9", "10-14"))), as.array(expected))
+  expect_error(group_ages(pa, by = c(0, 5, 25)), "exact population coverage")
+  expect_error(group_ages(pa, by = c(0, 8, 15)), "exact population coverage")
+  expect_error(group_ages(pa, by = c("0-9", "5-14")), "must not overlap")
+  expect_error(group_ages(pa, by = 5), "single numeric width")
+  expect_error(group_ages(pa, by = agecraft::as_age_interval(c(0, 10), unit = "day")), "must use years")
+  expect_error(collapse_dim(pa, "area.name", c(0, 10)), "age dimension")
+  expect_equal(as.array(group_ages(pa, age_groups = c(0, 10, 15))), as.array(expected))
 })
 
 test_that("agecraft canonical labels retain interval safety", {
