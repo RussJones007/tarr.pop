@@ -112,3 +112,36 @@ test_that("categorical assignments cannot stand in for interval definitions", {
   expect_false(agecraft::is_age_interval(assignments))
   expect_error(group_ages(pa, assignments), "interval definitions.*assignments")
 })
+
+test_that("Agecraft selects exact contributors without summing unused overlaps", {
+  expect_identical(pa_age_contributors(c("0-4", "5-9", "3-6"), "0-9"),
+    c("0-4", "5-9"))
+  expect_identical(pa_age_contributors(c("0-5", "5-9"), "0-9"), character())
+  expect_identical(pa_age_contributors(c("0-4", "5-9", "0-9"), "0-9"), "0-9")
+  expect_error(pa_age_contributors(c("0-4", "5-9", "0-2", "3-9"), "0-9"),
+    "Ambiguous population age mappings")
+  expect_error(pa_age_contributors(c("0-9", "0-9"), "0-9"),
+    "Ambiguous population age mappings")
+})
+
+test_that("batched source mappings distinguish gaps and unrepresented targets", {
+  source <- c("0-4", "5-9", "10-14", "15-19")
+  target <- pa_normalize_age_intervals(c("0-9", "10-17", "65+"))
+  plan <- pa_age_interval_plan(source, target)
+  expect_identical(plan$contributors, list(source[1:2], character(), character()))
+  expect_identical(plan$represented, c(TRUE, TRUE, FALSE))
+  expect_identical(
+    pa_age_interval_plan("85+", pa_normalize_age_intervals("85+"))$contributors,
+    list("85+"))
+  expect_identical(
+    pa_age_interval_plan(c("85-89", "90-94", "95 +"),
+      pa_normalize_age_intervals("85+"))$contributors,
+    list(c("85-89", "90-94", "95 +")))
+})
+
+test_that("Agecraft-constructed widths can be used without a tarr.pop width API", {
+  pa <- make_group_ages_fixture()
+  widths <- agecraft::age_interval(by = 5, lower = 0, upper = 15, unit = "year")
+  expect_equal(as.array(group_ages(pa, by = widths)), as.array(pa))
+  expect_equal(dimnames(group_ages(pa, by = widths)), dimnames(pa))
+})
