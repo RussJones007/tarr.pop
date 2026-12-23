@@ -32,7 +32,10 @@
 #' wholly unrepresented targets are omitted unless keep_empty is TRUE, when they error.
 #' A missing denominator is never represented as zero.
 #' Requested output intervals must not overlap, including when source overlap is
-#' explicitly allowed.
+#' explicitly allowed. [agecraft::map_age_intervals()] identifies exact mappings.
+#' When several mappings exist, a single directly matching applicable source
+#' interval is preferred; other ambiguities error. Neither strict nor
+#' allow_overlap permits an ambiguous or inexact interval mapping.
 #'
 #' @param pop A `poparray`.
 #' @param by Numeric cut points, character age labels, an agecraft interval
@@ -157,7 +160,7 @@ pa_age_group_mapping <- function(pop, dimension_name, by, keep_empty = FALSE) {
   applicability <- pa_dim_applicability(dim_semantics(pop)[[dimension_name]])
   if (!is.null(applicability)) {
     contributors <- lapply(applicability$schemas, function(schema) {
-      lapply(seq_along(target), function(i) pa_age_contributors(schema$levels, target[i]))
+      pa_age_interval_plan(schema$levels, target)$contributors
     })
     grouping <- stats::setNames(rep(list(character()), length(targets)), targets)
     attr(grouping, "pa_schema_groups") <- list(
@@ -168,16 +171,11 @@ pa_age_group_mapping <- function(pop, dimension_name, by, keep_empty = FALSE) {
   }
 
   levels <- dn[[dimension_name]]
-  source <- agecraft::as_age_interval(as.character(levels), unit = "year")
-  grouping <- stats::setNames(lapply(seq_along(target), function(i) {
-    pa_age_contributors(levels, target[i], source_age = source)
-  }), targets)
+  plan <- pa_age_interval_plan(levels, target)
+  grouping <- stats::setNames(plan$contributors, targets)
   empty <- lengths(grouping) == 0L
   if (any(empty)) {
-    overlapping <- vapply(which(empty), function(i) {
-      nrow(agecraft::compare_age_intervals(source, target[i], operation = "crosswalk")) > 0L
-    }, logical(1))
-    partial <- targets[which(empty)[overlapping]]
+    partial <- targets[empty & plan$represented]
     if (length(partial)) {
       cli::cli_abort("Cannot derive exact population coverage for age groups: {.val {partial}}.")
     }
@@ -192,26 +190,43 @@ pa_age_group_mapping <- function(pop, dimension_name, by, keep_empty = FALSE) {
   grouping
 }
 
-# Use Agecraft set operations on dimension metadata, never population cells.
-# Prefer an exact source interval to recombining totals and subgroups.
-pa_age_contributors <- function(levels, target, source_age = NULL) {
-  if (!length(levels)) return(character())
-  if (is.null(source_age)) {
-    source_age <- agecraft::as_age_interval(as.character(levels), unit = "year")
+# Map all targets together using metadata only. Agecraft determines exact
+# derivability and alternatives; tarr.pop selects a population mapping.
+pa_age_interval_plan <- function(levels, target) {
+  result <- agecraft::map_age_intervals(
+    source = as.character(levels), target = target, unit = "year")
+  mapping <- result$mapping
+  indices <- mapping$source_indices
+
+  # Retain the existing preference for a single applicable published aggregate
+  # over recombining its subgroups. Never select the first of duplicate direct
+  # matches or an arbitrary alternative tiling.
+  ambiguous <- which(mapping$status == "ambiguous")
+  if (length(ambiguous)) {
+    direct <- lengths(mapping$exact_match_indices) == 1L
+    unresolved <- ambiguous[!direct[ambiguous]]
+    if (length(unresolved)) {
+      labels <- as.character(result$target)[unresolved]
+      cli::cli_abort(c(
+        "Ambiguous population age mappings for: {.val {labels}}.",
+        "i" = "Filter source age levels to one valid representation before grouping."
+      ))
+    }
+    for (i in ambiguous) indices[[i]] <- mapping$exact_match_indices[[i]]
   }
+
+  list(
+    contributors = lapply(indices, function(i) levels[i]),
+    represented = lengths(mapping$contained_indices) > 0L |
+      lengths(mapping$partial_indices) > 0L
+  )
+}
+
+# Retain the small single-target helper for internal callers and tests.
+pa_age_contributors <- function(levels, target) {
   target <- pa_normalize_age_intervals(target)
-  exact <- which(ivs::iv_start(source_age) == ivs::iv_start(target) &
-                 ivs::iv_end(source_age) == ivs::iv_end(target))
-  if (length(exact)) return(levels[exact[[1L]]])
-  membership <- agecraft::compare_age_intervals(source_age, target,
-    operation = "membership", membership = "definite")
-  inside <- membership$x_id[which(membership$member)]
-  if (!length(inside)) return(character())
-  gap <- agecraft::compare_age_intervals(target, source_age[inside],
-    operation = "difference")
-  if (length(gap)) return(character())
-  inside <- inside[order(ivs::iv_start(source_age)[inside], ivs::iv_end(source_age)[inside])]
-  levels[inside]
+  if (length(target) != 1L) cli::cli_abort("Expected exactly one target age interval.")
+  pa_age_interval_plan(levels, target)$contributors[[1L]]
 }
 
 #' Group a poparray dimension by level mappings
