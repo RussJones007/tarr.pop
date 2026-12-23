@@ -16,7 +16,7 @@
 #' Collapse age labels into coarser groups
 #'
 #' `group_ages()` is a specialization of [collapse_dim()] for age dimensions. It
-#' maps existing age labels to `age_groups`, then performs the grouped reduction
+#' maps existing age labels to `by`, then performs the grouped reduction
 #' with the same semantic safety checks and blockwise backend processing used by
 #' [collapse_dim()].
 #'
@@ -28,20 +28,25 @@
 #' before summation; missing values in applicable contributors propagate normally.
 #' Result applicability describes the derived groups. Uniform output domains
 #' simplify to one full-span schema, preserving exact derivability for later
-#' grouping of the result. Without
-#' applicability, the existing global mapping and missing-value behavior remain.
+#' grouping of the result. Without applicability, partially covered targets error;
+#' wholly unrepresented targets are omitted unless keep_empty is TRUE, when they error.
+#' A missing denominator is never represented as zero.
 #' Requested output intervals must not overlap, including when source overlap is
-#' explicitly allowed.
+#' explicitly allowed. [agecraft::map_age_intervals()] identifies exact mappings.
+#' When several mappings exist, a single directly matching applicable source
+#' interval is preferred; other ambiguities error. Neither strict nor
+#' allow_overlap permits an ambiguous or inexact interval mapping.
 #'
 #' @param pop A `poparray`.
-#' @param age_groups Target age groups accepted by [agecraft::as_age_interval()],
-#'   including character labels, `age_interval` vectors, and numeric break
-#'   vectors from `agecraft::age_interval_presets`. Categorical `age_group`
-#'   assignments are not interval definitions and are not accepted.
+#' @param by Numeric cut points, character age labels, an agecraft interval
+#'   vector or an age scheme. Definitions are normalized by Agecraft. Numeric
+#'   cut points are consecutive left-closed, right-open intervals; append Inf
+#'   for an open-ended final interval. Fixed widths must be constructed in Agecraft.
+#' @param age_groups Backward-compatible alias for by; do not supply both.
 #' @param dimension_name Name of the age dimension. Defaults to `"age.char"`.
-#' @param keep_empty Logical; keep declared `age_groups` levels even when no
-#'   source labels map to them in the legacy global mapping? With applicability,
-#'   requested targets are retained and non-derivable contexts receive `NA`.
+#' @param keep_empty Logical. Without applicability, unrepresented targets error
+#'   when TRUE and are omitted otherwise. With applicability, requested targets
+#'   are retained and non-derivable contexts receive NA.
 #' @param strict Logical; when `TRUE` (default), unsafe grouped reductions are
 #'   blocked. When `FALSE`, a warning is emitted and the grouping proceeds.
 #' @param allow_overlap Logical; default `FALSE`. Set `TRUE` to explicitly allow
@@ -55,7 +60,7 @@
 #' # Load a poparray, subset lazily, then group ages.
 #' # census <- open_poparray(population$census.bureau$census)
 #' # census <- dplyr::filter(census, year %in% c("2010", "2020"))
-#' # census_age_grouped <- group_ages(census, agecraft::age_interval_presets$ILI)
+#' # census_age_grouped <- group_ages(census, agecraft::get_age_scheme("cdc_ilinet_2025"))
 #' \dontrun{
 #' values <- array(NA_real_, c(2, 1, 4), dimnames = list(
 #'   year = c("2000", "2001"), area.name = "A",
@@ -71,93 +76,157 @@
 #' harmonized <- group_ages(pop, "85+")
 #' }
 group_ages <- function(pop,
-                       age_groups,
+                       by = NULL,
                        dimension_name = "age.char",
                        keep_empty = FALSE,
                        strict = TRUE,
-                       allow_overlap = FALSE) {
+                       allow_overlap = FALSE,
+                       age_groups = NULL) {
+  if (!is.null(age_groups)) {
+    if (!is.null(by)) cli::cli_abort("Supply only one of {.arg by} and {.arg age_groups}.")
+    by <- age_groups
+  }
   validate_poparray(pop)
+  groups <- pa_age_group_mapping(pop, dimension_name, by, keep_empty)
+  collapse_dim(pop, dimension_name, groups, keep_empty = keep_empty,
+    strict = strict, allow_overlap = allow_overlap)
+}
 
+# Normalize only definitions. Agecraft owns interval parsing and construction.
+pa_normalize_age_intervals <- function(x) {
+  if (agecraft::is_age_group(x)) {
+    cli::cli_abort("Supply age interval definitions, not age_group assignments.")
+  }
+  if (is.null(x)) cli::cli_abort("Supply age interval definitions in {.arg by}.")
+  if (agecraft::is_age_scheme(x) || agecraft::is_age_interval(x)) {
+    x <- agecraft::age_intervals(x)
+  } else {
+    if (is.numeric(x) && length(x) == 1L) {
+      cli::cli_abort("A single numeric width must be expanded using agecraft before grouping.")
+    }
+    x <- agecraft::as_age_interval(x, unit = "year")
+  }
+  u <- units(x)
+  if (!is.null(u) && !identical(as.character(u), "year")) {
+    cli::cli_abort("Population age intervals must use years; no approximate unit conversion is performed.")
+  }
+  x <- agecraft::as_age_interval(x, unit = "year")
+  if (!length(x) || anyNA(ivs::iv_start(x)) || anyNA(ivs::iv_end(x))) {
+    cli::cli_abort("Requested age intervals must be nonempty and nonmissing.")
+  }
+  if (agecraft::has_overlaps(x)) {
+    cli::cli_abort("Requested age groups must not overlap.")
+  }
+  # Canonical completed-age labels remain usable by the cube's semantic parser.
+  agecraft::age_interval(start = ivs::iv_start(x), end = ivs::iv_end(x), unit = "year")
+}
+
+pa_is_age_definition <- function(x) {
+  agecraft::is_age_group(x) || agecraft::is_age_interval(x) ||
+    agecraft::is_age_scheme(x) || is.numeric(x) ||
+    (is.character(x) && is.null(names(x)))
+}
+
+# A compact, human-readable snapshot, not a mutable reference to a registry.
+pa_age_scheme_note <- function(x) {
+  if (!agecraft::is_age_scheme(x)) return(NULL)
+  fields <- c("id", "name", "version", "organization", "source", "reference")
+  parts <- vapply(fields, function(field) {
+    value <- x[[field]]
+    if (is.null(value) || !length(value)) return("")
+    paste0(field, "=", paste(value, collapse = ", "))
+  }, character(1))
+  paste0("Agecraft scheme: ", paste(parts[nzchar(parts)], collapse = "; "))
+}
+
+pa_age_group_mapping <- function(pop, dimension_name, by, keep_empty = FALSE) {
   dn <- dimnames(pop)
   if (!dimension_name %in% names(dn)) {
     cli::cli_abort("Dimension {.val {dimension_name}} was not found in {.cls poparray}.")
   }
-
-  if (agecraft::is_age_group(age_groups)) {
-    cli::cli_abort(paste0(
-      "{.arg age_groups} must contain age interval definitions, not {.cls age_group} assignments. ",
-      "Supply interval labels, numeric breaks, or an {.cls age_interval} vector."
-    ))
+  if (!tp_is_age_dimension(pop, dimension_name)) {
+    cli::cli_abort("Interval grouping requires an age dimension with age semantics.")
   }
-
-  current_age <- agecraft::as_age_interval(as.character(dn[[dimension_name]]))
-  target_age <- agecraft::as_age_interval(age_groups)
-
+  scheme_note <- pa_age_scheme_note(by)
+  target <- pa_normalize_age_intervals(by)
+  targets <- as.character(target)
+  if (anyDuplicated(targets)) cli::cli_abort("Requested age intervals must have unique labels.")
+  # Source cube ages are completed years. Fractional numeric labels are not yet
+  # supported by the cube metadata contract.
+  if (any(ivs::iv_start(target) != floor(ivs::iv_start(target))) ||
+      any(ivs::iv_end(target) != floor(ivs::iv_end(target)))) {
+    cli::cli_abort("Population age targets must have whole-year boundaries.")
+  }
   applicability <- pa_dim_applicability(dim_semantics(pop)[[dimension_name]])
   if (!is.null(applicability)) {
-    targets <- as.character(unique(target_age))
-    if (pa_has_interval_overlap(targets)) {
-      cli::cli_abort("Requested age groups must not overlap; a source interval cannot contribute to multiple output groups.")
-    }
     contributors <- lapply(applicability$schemas, function(schema) {
-      lapply(targets, function(target) pa_age_contributors(schema$levels, target))
+      pa_age_interval_plan(schema$levels, target)$contributors
     })
     grouping <- stats::setNames(rep(list(character()), length(targets)), targets)
     attr(grouping, "pa_schema_groups") <- list(
       new_levels = targets, contributors = contributors
     )
-    return(collapse_dim(pop, dimension_name, grouping,
-      keep_empty = keep_empty, strict = strict, allow_overlap = allow_overlap))
+    attr(grouping, "pa_age_scheme_note") <- scheme_note
+    return(grouping)
   }
 
-  al <- ivs::iv_locate_overlaps(
-    needles = current_age,
-    haystack = target_age,
-    relationship = "many-to-one"
-  ) |>
-    ivs::iv_align(current_age, target_age, locations = _)
+  levels <- dn[[dimension_name]]
+  plan <- pa_age_interval_plan(levels, target)
+  grouping <- stats::setNames(plan$contributors, targets)
+  empty <- lengths(grouping) == 0L
+  if (any(empty)) {
+    partial <- targets[empty & plan$represented]
+    if (length(partial)) {
+      cli::cli_abort("Cannot derive exact population coverage for age groups: {.val {partial}}.")
+    }
+    if (keep_empty) {
+      cli::cli_abort("Cannot retain unrepresented age groups as zero population: {.val {targets[empty]}}.")
+    }
+    grouping <- grouping[!empty]
+  }
+  if (!length(grouping)) cli::cli_abort("No requested age group has exact source coverage.")
+  attr(grouping, "pa_age_target_levels") <- names(grouping)
+  attr(grouping, "pa_age_scheme_note") <- scheme_note
+  grouping
+}
 
-  target_age_unique <- unique(target_age)
-  grouping <- purrr::map(target_age_unique, function(age_group) {
-    as.character(al[al$haystack == age_group, "needles"])
-  })
-  names(grouping) <- as.character(target_age_unique)
+# Map all targets together using metadata only. Agecraft determines exact
+# derivability and alternatives; tarr.pop selects a population mapping.
+pa_age_interval_plan <- function(levels, target) {
+  result <- agecraft::map_age_intervals(
+    source = as.character(levels), target = target, unit = "year")
+  mapping <- result$mapping
+  indices <- mapping$source_indices
 
-  collapse_dim(
-    x = pop,
-    dim = dimension_name,
-    groups = grouping,
-    keep_empty = keep_empty,
-    strict = strict,
-    allow_overlap = allow_overlap
+  # Retain the existing preference for a single applicable published aggregate
+  # over recombining its subgroups. Never select the first of duplicate direct
+  # matches or an arbitrary alternative tiling.
+  ambiguous <- which(mapping$status == "ambiguous")
+  if (length(ambiguous)) {
+    direct <- lengths(mapping$exact_match_indices) == 1L
+    unresolved <- ambiguous[!direct[ambiguous]]
+    if (length(unresolved)) {
+      labels <- as.character(result$target)[unresolved]
+      cli::cli_abort(c(
+        "Ambiguous population age mappings for: {.val {labels}}.",
+        "i" = "Filter source age levels to one valid representation before grouping."
+      ))
+    }
+    for (i in ambiguous) indices[[i]] <- mapping$exact_match_indices[[i]]
+  }
+
+  list(
+    contributors = lapply(indices, function(i) levels[i]),
+    represented = lengths(mapping$contained_indices) > 0L |
+      lengths(mapping$partial_indices) > 0L
   )
 }
 
-#' Find whole source intervals providing exact coverage of one target
-#' @param levels Applicable current source age labels.
-#' @param target One requested age label.
-#' @return Contributor labels, or character() for incomplete coverage. Overlap
-#'   is retained for the shared strict/allow_overlap semantic guard.
-#' @keywords internal
-#' @noRd
+# Retain the small single-target helper for internal callers and tests.
 pa_age_contributors <- function(levels, target) {
-  source_age <- agecraft::as_age_interval(as.character(levels))
-  target_age <- agecraft::as_age_interval(target)
-  source <- list(start = ivs::iv_start(source_age), end = ivs::iv_end(source_age))
-  requested <- list(start = ivs::iv_start(target_age), end = ivs::iv_end(target_age))
-  exact <- which(source$start == requested$start & source$end == requested$end)
-  if (length(exact)) return(levels[exact[[1L]]])
-  inside <- which(source$start >= requested$start & source$end <= requested$end)
-  if (!length(inside)) return(character())
-  inside <- inside[order(source$start[inside], source$end[inside])]
-  if (source$start[inside[[1L]]] != requested$start) return(character())
-  reached <- requested$start
-  for (i in inside) {
-    if (source$start[[i]] > reached) return(character())
-    reached <- max(reached, source$end[[i]])
-  }
-  if (reached != requested$end) return(character())
-  levels[inside]
+  target <- pa_normalize_age_intervals(target)
+  if (length(target) != 1L) cli::cli_abort("Expected exactly one target age interval.")
+  pa_age_interval_plan(levels, target)$contributors[[1L]]
 }
 
 #' Group a poparray dimension by level mappings

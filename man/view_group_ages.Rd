@@ -6,17 +6,20 @@
 \usage{
 view_group_ages(
   view,
-  age_groups,
+  by = NULL,
   dimension_name = "age.char",
   keep_empty = FALSE,
   strict = TRUE,
-  allow_overlap = FALSE
+  allow_overlap = FALSE,
+  age_groups = NULL
 )
 }
 \arguments{
 \item{view}{A \code{poparray_view}.}
 
-\item{age_groups}{Character vector of target age interval labels.}
+\item{by}{Numeric cut points, character labels, an age interval vector or age scheme.}
+
+\item{age_groups}{Backward-compatible alias for by.}
 
 \item{dimension_name}{Name of the age dimension at this point in the recipe.}
 

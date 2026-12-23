@@ -6,26 +6,24 @@
 \usage{
 group_ages(
   pop,
-  age_groups,
+  by = NULL,
   dimension_name = "age.char",
   keep_empty = FALSE,
   strict = TRUE,
-  allow_overlap = FALSE
+  allow_overlap = FALSE,
+  age_groups = NULL
 )
 }
 \arguments{
 \item{pop}{A \code{poparray}.}
 
-\item{age_groups}{Target age groups accepted by \code{\link[agecraft:as_age_interval]{agecraft::as_age_interval()}},
-including character labels, \code{age_interval} vectors, and numeric break
-vectors from \code{agecraft::age_interval_presets}. Categorical \code{age_group}
-assignments are not interval definitions and are not accepted.}
+\item{by}{Numeric cut points, character age labels, an agecraft interval vector or age scheme. Definitions are normalized by Agecraft. Append Inf for an open-ended interval. Fixed widths must be constructed in Agecraft.}
+
+\item{age_groups}{Backward-compatible alias for by; do not supply both.}
 
 \item{dimension_name}{Name of the age dimension. Defaults to \code{"age.char"}.}
 
-\item{keep_empty}{Logical; keep declared \code{age_groups} levels even when no
-source labels map to them in the legacy global mapping? With applicability,
-requested targets are retained and non-derivable contexts receive \code{NA}.}
+\item{keep_empty}{Logical. Without applicability, unrepresented targets error when TRUE and are omitted otherwise. With applicability, targets are retained and non-derivable contexts receive NA.}
 
 \item{strict}{Logical; when \code{TRUE} (default), unsafe grouped reductions are
 blocked. When \code{FALSE}, a warning is emitted and the grouping proceeds.}
@@ -39,7 +37,7 @@ groups.
 }
 \description{
 \code{group_ages()} is a specialization of \code{\link[=collapse_dim]{collapse_dim()}} for age dimensions. It
-maps existing age labels to \code{age_groups}, then performs the grouped reduction
+maps existing age labels to \code{by}, then performs the grouped reduction
 with the same semantic safety checks and blockwise backend processing used by
 \code{\link[=collapse_dim]{collapse_dim()}}.
 }
@@ -52,16 +50,20 @@ produce \code{NA} with one summarized warning. Inapplicable cells are excluded
 before summation; missing values in applicable contributors propagate normally.
 Result applicability describes the derived groups. Uniform output domains
 simplify to one full-span schema, preserving exact derivability for later
-grouping of the result. Without
-applicability, the existing global mapping and missing-value behavior remain.
+grouping of the result. Without applicability, partially covered targets error;
+wholly unrepresented targets are omitted unless keep_empty is TRUE, when they error.
+A missing denominator is never represented as zero.
 Requested output intervals must not overlap, including when source overlap is
-explicitly allowed.
+explicitly allowed. \code{\link[agecraft:map_age_intervals]{agecraft::map_age_intervals()}} identifies exact mappings.
+When several mappings exist, a single directly matching applicable source
+interval is preferred; other ambiguities error. Neither strict nor
+allow_overlap permits an ambiguous or inexact interval mapping.
 }
 \examples{
 # Load a poparray, subset lazily, then group ages.
 # census <- open_poparray(population$census.bureau$census)
 # census <- dplyr::filter(census, year \%in\% c("2010", "2020"))
-# census_age_grouped <- group_ages(census, agecraft::age_interval_presets$ILI)
+# census_age_grouped <- group_ages(census, agecraft::get_age_scheme("cdc_ilinet_2025"))
 \dontrun{
 values <- array(NA_real_, c(2, 1, 4), dimnames = list(
   year = c("2000", "2001"), area.name = "A",

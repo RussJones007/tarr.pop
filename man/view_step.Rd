@@ -19,7 +19,7 @@ with output names. \code{rename} takes \code{mapping}, a character vector with n
 names as names and old names as values. \code{relocate} takes \code{dimensions}, a
 complete character vector in desired order. Other operations take their
 existing exported function arguments, excluding the input population array.
-\code{group_ages} requires character age labels; closures are not supported.}
+Age grouping accepts Agecraft definitions or numeric cut points and stores a canonical character interval snapshot; closures are not supported.}
 }
 \value{
 A new validated view definition. Invalid dimension references or
