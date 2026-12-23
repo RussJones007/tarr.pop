@@ -54,7 +54,10 @@ grouping of the result. Without applicability, partially covered targets error;
 wholly unrepresented targets are omitted unless keep_empty is TRUE, when they error.
 A missing denominator is never represented as zero.
 Requested output intervals must not overlap, including when source overlap is
-explicitly allowed.
+explicitly allowed. \code{\link[agecraft:map_age_intervals]{agecraft::map_age_intervals()}} identifies exact mappings.
+When several mappings exist, a single directly matching applicable source
+interval is preferred; other ambiguities error. Neither strict nor
+allow_overlap permits an ambiguous or inexact interval mapping.
 }
 \examples{
 # Load a poparray, subset lazily, then group ages.
