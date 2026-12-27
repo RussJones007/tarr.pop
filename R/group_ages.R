@@ -99,7 +99,7 @@ pa_normalize_age_intervals <- function(x) {
   }
   if (is.null(x)) cli::cli_abort("Supply age interval definitions in {.arg by}.")
   if (agecraft::is_age_scheme(x) || agecraft::is_age_interval(x)) {
-    x <- agecraft::age_intervals(x)
+    x <- agecraft::interval_definitions(x)
   } else {
     if (is.numeric(x) && length(x) == 1L) {
       cli::cli_abort("A single numeric width must be expanded using agecraft before grouping.")

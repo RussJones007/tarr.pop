@@ -145,3 +145,21 @@ test_that("Agecraft-constructed widths can be used without a tarr.pop width API"
   expect_equal(as.array(group_ages(pa, by = widths)), as.array(pa))
   expect_equal(dimnames(group_ages(pa, by = widths)), dimnames(pa))
 })
+
+test_that("refactored interval accessor preserves bounds and rejects non-year schemes", {
+  definitions <- agecraft::age_interval(start = c(0, 10), end = c(10, Inf),
+    unit = "year")
+  scheme <- agecraft::age_scheme(
+    stats::setNames(definitions, c("younger", "older")),
+    id = "api-regression", name = "API regression")
+  for (input in list(definitions, scheme)) {
+    normalized <- pa_normalize_age_intervals(input)
+    expect_identical(ivs::iv_start(normalized), c(0, 10))
+    expect_identical(ivs::iv_end(normalized), c(10, Inf))
+    expect_identical(as.character(units(normalized)), "year")
+  }
+  day_scheme <- agecraft::age_scheme(
+    stats::setNames(agecraft::age_interval(start = 0, end = 10, unit = "day"), "early"),
+    id = "days", name = "Days")
+  expect_error(pa_normalize_age_intervals(day_scheme), "must use years")
+})

@@ -18,7 +18,7 @@ test_that("age_overlaps rejects ambiguous labels and invalid bounds", {
   expect_error(age_overlaps(NA_character_), "non-missing")
   expect_error(age_overlaps("5 to 9"), "labels")
   expect_error(age_overlaps("5-9+"), "labels")
-  expect_error(age_overlaps("9-5"), "intervals")
+  expect_error(age_overlaps("9-5"), "start < end")
   expect_error(age_overlaps(1:5), "character vector or factor")
   expect_error(age_overlaps("5-9", 10, 5), "at least")
   expect_error(age_overlaps("5-9", 5.5, 9), "whole-year")

@@ -1,3 +1,19 @@
+# tarr.pop 0.0.0.9233 (development version)
+
+* Restore interval-vector and age-scheme grouping after the agecraft API refactor
+  by replacing the removed `age_intervals()` accessor with `interval_definitions()`.
+  This also fixes age definitions used by `collapse_dim()` and population views.
+* Require agecraft >= 0.1.0.9020 and pin verified revision `12a8085`. Update
+  installation guidance and archived coercion examples to the current API.
+* Add regression coverage for interval bounds, open-ended groups, year units,
+  and rejection of day-based schemes; refresh diagnostic assertions and verify
+  direct published matches without summing overlapping subgroups.
+* Full validation: source tests and installed-package tests pass; examples and
+  vignette rebuilding pass. R CMD check reports no errors, 8 warnings and 4 notes;
+  details and environment limitations are recorded in the API review note.
+* Preserve lazy HDF5 processing, dimension metadata and saved-view formats.
+  Existing population cubes do not require rebuilding.
+
 # tarr.pop 0.0.0.9232 (development version)
 
 ## Agecraft interval integration

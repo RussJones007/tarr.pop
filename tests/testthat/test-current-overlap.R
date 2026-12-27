@@ -92,7 +92,9 @@ test_that("nominal overlap-causing levels are evaluated against current labels",
 
 test_that("collapse and age grouping honor current intervals after filtering", {
   fx <- make_current_overlap_fixture()
-  expect_error(group_ages(fx$pop, c("80-84", "85+")), "Unsafe collapse blocked")
+  expect_warning(direct <- group_ages(fx$pop, c("80-84", "85+")), "dropping 3 unmapped")
+  expect_equal(as.array(direct), fx$arr[, , 1:2, drop = FALSE])
+  expect_silent(expect_equal(sum(direct), sum(fx$arr[, , 1:2, drop = FALSE])))
   pop <- dplyr::filter(fx$pop, age.char != "85+")
   grouped <- group_ages(pop, c("80-84", "85+"))
   collapsed <- collapse_dim(pop, "age.char", list("80-84" = "80-84", "85+" = c("85-89", "90-94", "95+")))
@@ -129,7 +131,10 @@ test_that("subsetting and overlap guards do not extract HDF5 population data", {
   expect_false(pa_dim_has_overlap_risk(dim_semantics(filtered)$age.char, dimnames(filtered)$age.char))
   expect_false(pa_dim_has_overlap_risk(dim_semantics(sliced)$age.char, dimnames(sliced)$age.char))
   expect_error(sum(fx$pop, strict = TRUE), "Unsafe reduction blocked")
-  expect_error(group_ages(fx$pop, c("80-84", "85+")), "Unsafe collapse blocked")
+  # Exact mapping plans inspect metadata without computing population values.
+  mapping <- pa_age_group_mapping(fx$pop, "age.char", c("80-84", "85+"))
+  expect_identical(mapping[["80-84"]], "80-84")
+  expect_identical(mapping[["85+"]], "85+")
   expect_equal(sum(tracker$cells), 0)
 
   # A successful reduction must read values; confirm the instrumentation sees it.

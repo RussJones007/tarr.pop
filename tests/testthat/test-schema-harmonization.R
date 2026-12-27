@@ -152,7 +152,7 @@ test_that("schema-specific overlap still obeys strict and explicit override cont
   expect_error(collapse_dim(fx$pop, "age.char", groups), "Unsafe collapse")
   expect_warning(collapse_dim(fx$pop, "age.char", groups, strict = FALSE), "Unsafe collapse")
   expect_silent(collapse_dim(fx$pop, "age.char", groups, allow_overlap = TRUE))
-  expect_error(group_ages(fx$pop, "70+"), "Unsafe collapse")
+  expect_error(group_ages(fx$pop, "70+"), "Ambiguous population age mappings")
   # Several overlapping intervals with no direct target must remain guarded.
   pop <- fx$pop[age.char = c("85+", "85-89", "90-94", "95+")]
   expect_warning(out <- group_ages(pop, "80+"), "deriv")
