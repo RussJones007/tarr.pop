@@ -1,3 +1,16 @@
+# tarr.pop 0.0.0.9234 (development version)
+
+* Preload the existing lightweight registry at startup without scanning HDF5
+  cubes, seeding storage, creating cube directories, or rebuilding the registry.
+  Keep `pop_catalog` series selection and in-memory registry reuse unchanged.
+* Defer missing or invalid registry errors until series lookup. Interactive
+  lookup failures offer a rebuild only after warning that it may take several
+  minutes over a VPN; explicit approval permits one rebuild and one retry.
+  Scripts receive an actionable error without prompting or rebuilding.
+* Keep initialization and registry refresh available explicitly through
+  `init_cubes()` and `rebuild_poparray_registry()`. Selected-cube metadata errors
+  remain separate from registry recovery. Population data remain delayed.
+
 # tarr.pop 0.0.0.9233 (development version)
 
 * Restore interval-vector and age-scheme grouping after the agecraft API refactor

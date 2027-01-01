@@ -226,7 +226,7 @@ read_cube_registry_cache <- function(cache_file) {
     return(NULL)
   }
 
-  out <- tryCatch(readRDS(cache_file), error = function(e) NULL)
+  out <- tryCatch(suppressWarnings(readRDS(cache_file)), error = function(e) NULL)
   if (!is.data.frame(out)) {
     return(NULL)
   }
@@ -564,6 +564,58 @@ tarr_series_registry <- function(root = resolve_cube_dir()) {
   .tarr_series_registry_memoised(cube_dir)
 }
 
+#' Ask before an expensive registry rebuild after a lookup failure
+#' @return TRUE only after an explicit interactive yes.
+#' @keywords internal
+#' @noRd
+confirm_registry_rebuild <- function() {
+  if (!interactive()) return(FALSE)
+  answer <- readline("Rebuild the registry now? [y/N]: ")
+  tolower(trimws(answer)) %in% c("y", "yes")
+}
+
+#' Resolve a registered series, offering one explicit recovery attempt
+#' @param series_id Registered series identifier.
+#' @param root Cube storage root.
+#' @param interactive_session Whether to offer interactive recovery.
+#' @return Path to the selected cube. No population values are read.
+#' @keywords internal
+#' @noRd
+resolve_series_filepath <- function(series_id, root, interactive_session = interactive()) {
+  lookup <- function() {
+    reg <- tarr_series_registry(root)
+    row <- reg[reg$series_id == series_id, , drop = FALSE]
+    if (nrow(row) == 0L) {
+      cli::cli_abort("Unknown {.field series_id}: {.val {series_id}}.")
+    }
+    if (nrow(row) > 1L) {
+      cli::cli_abort("Duplicate registry rows found for {.field series_id}: {.val {series_id}}.")
+    }
+    resolve_registry_filepath(row, root = root)
+  }
+
+  failure <- tryCatch(lookup(), error = identity)
+  if (!inherits(failure, "error")) return(failure)
+
+  recovery <- c(
+    "Could not locate the requested population series using the registry.",
+    "i" = conditionMessage(failure),
+    "!" = "Rebuilding the registry may take several minutes over a VPN."
+  )
+  if (isTRUE(interactive_session)) {
+    cli::cli_warn(recovery)
+    if (confirm_registry_rebuild()) {
+      rebuild_poparray_registry(root)
+      # Retry once, outside the handler: persistent failures never prompt again.
+      return(lookup())
+    }
+  }
+  cli::cli_abort(c(
+    recovery,
+    "i" = "To rebuild explicitly, call {.code rebuild_poparray_registry(root = cube_path())}, then retry."
+  ), parent = failure)
+}
+
 #' Rebuild the lightweight poparray registry
 #'
 #' Scans the active cube storage `base/` directory for HDF5 cubes, reads only
@@ -733,6 +785,13 @@ open_tarr_pop <- function(...) {
 #' metadata. Older cubes without it retain `applicability = NULL` and legacy
 #' overlap behavior. Metadata inspection does not extract population values.
 #'
+#' The existing registry is preloaded at package startup and reused in memory.
+#' A registry lookup failure offers an interactive rebuild, with a warning that
+#' it may take several minutes over a VPN. Rebuilding requires an explicit yes
+#' and retries lookup once. Noninteractive callers receive an error with an
+#' explicit rebuild command. Errors reading the selected cube's HDF5 metadata
+#' or population handle do not trigger a registry rebuild.
+#'
 #' @returns An HDF5-backed poparray with delayed population data.
 #' @seealso For the call-sequence and support-function walkthrough, see
 #'   `vignette("open_poparray_internals", package = "tarr.pop")`.
@@ -762,15 +821,7 @@ open_poparray <- function(series_id = NULL,
   } else {
     checkmate::assert_string(series_id, min.chars = 1)
     root <- resolve_cube_dir()
-    reg <- tarr_series_registry(root)
-    row <- reg[reg$series_id == series_id, , drop = FALSE]
-    if (nrow(row) == 0L) {
-      cli::cli_abort("Unknown {.field series_id}: {.val {series_id}}.")
-    }
-    if (nrow(row) > 1L) {
-      cli::cli_abort("Duplicate registry rows found for {.field series_id}: {.val {series_id}}.")
-    }
-    path <- resolve_registry_filepath(row, root = root)
+    path <- resolve_series_filepath(series_id, root)
     cube_label <- series_id
   }
 

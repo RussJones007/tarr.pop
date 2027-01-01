@@ -51,6 +51,13 @@ Optional applicability is restored from each dimension's nested semantic
 metadata. Older cubes without it retain \code{applicability = NULL} and legacy
 overlap behavior. Metadata inspection does not extract population values.
 }
+
+The existing registry is preloaded at package startup and reused in memory.
+A registry lookup failure offers an interactive rebuild, with a warning that
+it may take several minutes over a VPN. Rebuilding requires an explicit yes
+and retries lookup once. Noninteractive callers receive an error with an
+explicit rebuild command. Errors reading the selected cube's HDF5 metadata
+or population handle do not trigger a registry rebuild.
 }
 \examples{
 path <- system.file("extdata", "tdc_example.h5", package = "tarr.pop")

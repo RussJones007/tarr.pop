@@ -4,5 +4,7 @@
 ^data-raw$
 ^LICENSE\.md$
 ^scripts$
+^startup-network-map\.md$
+^startup-registry-validation\.md$
 ^vignettes/.*/cache$
 ^vignettes/.*/html$

@@ -35,18 +35,28 @@ to retrieve definitions from intervals or schemes. Discover registered schemes
 with `agecraft::list_age_schemes()`. Population cubes retain their character
 age labels and do not need rebuilding for this API change.
 
-When `tarr.pop` is loaded for the first time, the package will for the folder where population cubes are stored, or
-where they should be initialized. The package needs to set an option pointing to the location of the population data
-cubes.  These cubes are downloaded/installed separately: 
+At startup, `tarr.pop` reads the existing `cache/cube_registry.rds` into memory
+for series selection. It does not scan or copy cubes, create cube directories,
+or rebuild the registry. Population cubes are stored separately:
 
 -   HDF5 cube files can be large and should not be duplicated every time the package is installed
 -   the cube folder may live in a user-managed location, shared drive, or server path
 -   keeping cubes outside the package makes the data persistent across re-installs and updates
 
 In an interactive session, `library(tarr.pop)` will prompt for this folder if it has not already been configured. That
-path is then saved and reused in later sessions. In a non-interactive session, the package will throw an error if the
-cube folder has not been configured yet. For initial setup, load the package once interactively and choose the cube
-folder.
+path is then saved and reused in later sessions. Missing configuration or a
+missing, invalid, or unavailable registry does not prevent package loading.
+Initialize a new storage root explicitly with `init_cubes(path)`; this can copy
+bundled cubes and rebuild the registry. Scripts can configure an existing root
+with `set_cube_path(path, create = FALSE)`.
+
+The `pop_catalog` list continues to supply series IDs to `open_poparray()`, which
+reuses the preloaded registry. If registry lookup fails, interactive sessions
+offer a rebuild with a warning that it may take several minutes over a VPN.
+Only an explicit yes rebuilds and retries the lookup once. Scripts receive an
+error with the command `rebuild_poparray_registry()` instead. Rebuild explicitly
+after adding, removing, or moving cubes; startup performs no freshness scan.
+Set `TARR_POP_SKIP_CUBE_SETUP=true` to skip registry preloading entirely.
 
 ### poparray: core concept
 

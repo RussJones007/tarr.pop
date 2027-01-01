@@ -70,13 +70,13 @@ package and check `.libPaths()` for an older installation taking precedence.
 ### Opening versus package startup
 
 The call sequence begins **after the package has loaded**. Package loading has its
-own `.onLoad()` hook, which calls `tarr_pop_startup_setup()` and may initialize
-configured storage through `init_cubes()`. Those startup actions are separate
-from `open_poparray(filepath = ...)`. The setup chunk temporarily suppresses that
-startup work so this guide uses only the bundled file and explicitly created
-scratch directories. This distinction matters when interpreting a process-wide
-trace: a registry scan during package startup is not evidence that direct-file
-opening itself consulted the registry.
+own `.onLoad()` hook, which calls `tarr_pop_startup_setup()` to preload the
+existing `cache/cube_registry.rds` into the registry memory cache. It does not
+scan HDF5 files, copy cubes, initialize directories, or rebuild the registry.
+A missing or invalid registry does not prevent loading the package. The setup
+chunk suppresses registry preloading so this guide uses only the bundled file
+and explicitly created scratch directories. Initial storage preparation remains
+explicit through `init_cubes()`.
 
 ## The public entry point
 
@@ -157,8 +157,9 @@ semantics a second time.
 | 12, optional | `attr(pa, "backing_file") <- backing_file` | A reference to the original file when checkout was used. |
 
 Attaching names to `h5` changes the R handle. It does not rewrite the HDF5 dataset
-or its stored metadata. The opening function also does not rebuild the registry,
-repair interrupted metadata edits, migrate a file, or save the returned object.
+or its stored metadata. The opening function does not repair interrupted metadata
+edits, migrate a file, or save the returned object. Registry lookup failures can
+offer an explicit rebuild, as described below.
 
 ## Path A: opening a known file
 
@@ -226,6 +227,16 @@ it should not be confused with rewriting cube metadata or population values.
 memory. On a cache miss, `.tarr_series_registry_impl()` locates
 `cache/cube_registry.rds` through `cube_registry_cache_file()` and its storage-path
 helpers, then calls `read_cube_registry_cache()`.
+
+Normal startup has already populated this memory cache from the existing RDS.
+`pop_catalog` remains a named list of series ID strings, so list-based selection
+continues to work. If registry lookup fails because the registry is unavailable,
+invalid, lacks the requested series, or points to a missing cube, interactive
+opening warns that rebuilding may take several minutes over a VPN and asks for
+an explicit yes. Approval rebuilds and retries lookup once; declining preserves
+the error. Noninteractive opening reports an error and an explicit rebuild
+command without prompting. HDF5 or semantic errors after locating the selected
+file do not trigger registry recovery.
 
 `read_cube_registry_cache()` reads an RDS data frame. It requires `series_id`,
 `filepath`, and `filename` columns and normalizes them to character vectors. A

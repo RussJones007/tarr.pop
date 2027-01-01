@@ -133,7 +133,7 @@ test_that("startup setup is non-fatal when cube folder is unknown", {
   expect_false(tarr.pop:::tarr_pop_startup_setup(interactive_session = FALSE))
 })
 
-test_that("startup setup prompts interactively and initializes cubes", {
+test_that("startup setup prompts for a path without initializing cubes", {
   cfg_dir <- tempfile("cube-config-")
   root <- tempfile("startup-root-")
 
@@ -145,9 +145,10 @@ test_that("startup setup prompts interactively and initializes cubes", {
     .package = "tarr.pop"
   )
 
-  expect_true(tarr.pop:::tarr_pop_startup_setup(interactive_session = TRUE))
-  expect_true(dir.exists(file.path(root, "base")))
-  expect_true(file.exists(file.path(root, "cache", "cube_registry.rds")))
+  expect_false(tarr.pop:::tarr_pop_startup_setup(interactive_session = TRUE))
+  expect_equal(getOption("tarr.pop.cube_path"), root)
+  expect_true(file.exists(file.path(cfg_dir, "cube_path.yml")))
+  expect_false(dir.exists(root))
 })
 
 test_that("save_poparray defaults to base cube storage when filepath is omitted", {

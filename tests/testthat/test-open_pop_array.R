@@ -346,6 +346,53 @@ test_that("open_poparray keeps population data HDF5 DelayedArray-backed", {
   expect_true(tarr.pop:::is_hdf5_backed_delayed(out))
 })
 
+test_that("catalog selection reuses the registry preloaded at startup", {
+  root <- tempfile("open-catalog-startup-")
+  withr::defer(unlink(root, recursive = TRUE))
+  withr::local_options(list(tarr.pop.cube_path = root))
+  withr::local_envvar(TARR_POP_SKIP_CUBE_SETUP = "false")
+  sid <- pop_catalog$texas.demographic.center$estimates
+  fp <- write_open_test_cube(root, sid)
+  rebuild_poparray_registry(root)
+  reset_poparray_cache()
+  withr::defer(reset_poparray_cache())
+  reads <- 0L
+  reader <- tarr.pop:::read_cube_registry_cache
+  testthat::local_mocked_bindings(
+    read_cube_registry_cache = function(cache_file) {
+      reads <<- reads + 1L
+      reader(cache_file)
+    },
+    rebuild_poparray_registry = function(...) stop("Must not rebuild"),
+    cube_registry_inventory = function(...) stop("Must not scan storage"),
+    .package = "tarr.pop"
+  )
+  expect_true(tarr.pop:::tarr_pop_startup_setup(FALSE))
+  out <- open_poparray(pop_catalog$texas.demographic.center$estimates)
+  expect_equal(reads, 1L)
+  expect_true(tarr.pop:::is_hdf5_backed_delayed(out))
+  expect_identical(dimnames(out), list(year = c("2020", "2021"),
+                                     area.name = c("A", "B"),
+                                     sex = c("Female", "Male")))
+  expect_equal(normalizePath(DelayedArray::seed(out)@filepath), normalizePath(fp))
+})
+
+test_that("selected cube metadata errors do not enter registry recovery", {
+  root <- tempfile("open-metadata-error-")
+  withr::defer(unlink(root, recursive = TRUE))
+  withr::local_options(list(tarr.pop.cube_path = root))
+  write_open_test_cube(root, "metadata_failure")
+  rebuild_poparray_registry(root)
+  withr::defer(reset_poparray_cache())
+  testthat::local_mocked_bindings(
+    get_cube_metadata_cached = function(...) stop("Selected cube metadata is invalid"),
+    confirm_registry_rebuild = function(...) stop("Must not prompt"),
+    rebuild_poparray_registry = function(...) stop("Must not rebuild"),
+    .package = "tarr.pop"
+  )
+  expect_error(open_poparray("metadata_failure"), "Selected cube metadata is invalid")
+})
+
 test_that("checkout opens a local copy and validates its arguments", {
   root <- tempfile("checkout-registry-")
   withr::local_options(list(tarr.pop.cube_path = root))

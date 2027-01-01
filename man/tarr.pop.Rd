@@ -23,6 +23,12 @@ lazily, minimizing memory usage and improving performance by avoiding unnecessar
 The package also provides tools for extending population cubes, including time-series projection methods and a
 standardized HDF5-based storage format with embedded metadata. Refer to the \link[tidyr:population]{population} help topic for available
 example data sets and their formats.
+
+At startup, the existing \code{cache/cube_registry.rds} is read into memory for
+series selection. No cubes are scanned or copied and no registry is rebuilt.
+Missing or invalid registries do not prevent package loading; recovery is
+offered when a series is opened. Initial storage setup remains explicit via
+\code{\link[=init_cubes]{init_cubes()}}. Set \code{TARR_POP_SKIP_CUBE_SETUP=true} to skip registry preloading.
 }
 \references{
 Population figure sources are:
