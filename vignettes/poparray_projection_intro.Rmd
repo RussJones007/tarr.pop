@@ -1,8 +1,8 @@
 ---
-title: "Projection Workflow with poparray: Dallas, Tarrant, and Travis"
+title: "Projection Workflow with poparray: Three Example Counties"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Projection Workflow with poparray: Dallas, Tarrant, and Travis}
+  %\VignetteIndexEntry{Projection Workflow with poparray: Three Example Counties}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -16,15 +16,14 @@ knitr::opts_chunk$set(
 
 ## Goal
 
-This vignette extends the introductory workflow by projecting forward county totals for:
-
-- Dallas
-- Tarrant
-- Travis
+This vignette illustrates population projection using seven years of **synthetic**
+county totals for three fictional counties (County A, County B, and County C).
+The values are for demonstration only, not actual population estimates. No external
+cube store or network access is needed.
 
 You will:
 
-1. Build a county-total `poparray` for recent base years.
+1. Build a county-total `poparray` for seven base years.
 2. Run `project()` to create a `poparray_projection`.
 3. Extract projected values and uncertainty.
 4. Plot historical and projected county trends together.
@@ -36,58 +35,46 @@ library(tibble)
 library(ggplot2)
 ```
 
-## 1) Open a county-level cube and define the analysis subset
+## 1) Construct a small county-level cube
+
+The example uses 21 synthetic population totals, with one value per county and year.
+An ordinary R array holds this small fixture; `as.poparray()` writes it to a temporary
+HDF5 file and returns a disk-backed population array.
 
 ```{r open-and-filter}
-pop <- open_poparray("tdc_estimates_county")
+base_years <- 2018:2024
+target_counties <- c("County A", "County B", "County C")
 
-target_counties <- c("Dallas", "Tarrant", "Travis")
-
-year_labels <- dim_labels(pop, "year") |> as.integer()
-base_years <- sort(year_labels, decreasing = TRUE)[1:7] |> sort()
-
-pop_base <- dplyr::filter(
-  pop,
-  area.name %in% target_counties,
-  year %in% base_years
+values <- array(
+  c(100000, 101400, 102300, 103900, 105000, 106500, 108200,
+    210000, 213400, 217000, 219500, 223100, 226600, 230200,
+    65000, 65500, 66200, 67000, 67300, 68100, 69000),
+  dim = c(length(base_years), length(target_counties)),
+  dimnames = list(year = as.character(base_years), area.name = target_counties)
 )
 
+pop_base <- as.poparray(values, data_col = "population")
 pop_base
 ```
 
-## 2) Collapse strata to county totals
+## 2) Prepare county totals
 
-`project()` can run on stratified cubes, but for this example we project total county population.  To do so,
-collapse each of the dimensions that are not year or area to 'All'.  When collapsing like this, all of 
-the dimension labels (e.g. `female` and `male` for `sex`) are summed and 'All' is the new label for sex. If one of the 
-dimensions has labels or groups that overalp with another entry in that dimension, the sum will be inaccurate, 
-therefore the `collapse_dim()` function will stop with an error when unsafe sum/aggregation may occur.  There may  times that the "unsafe" behavior is desired. To allow  Set `strict` argument to `FALSE` and the `collapse_dim()` function will issue a warning but still allow the sum to happen.
+The example cube already contains county totals. With a real stratified population
+cube, filter to the desired counties and years first, then collapse the remaining
+dimensions using `collapse_all()` with its default overlap and applicability guards.
+Do not sum overlapping categories indiscriminately.
 
 ```{r collapse-to-totals}
-# Get the dimensions that are not the time and area roles
 strata_dims <- setdiff(
   names(dimnames(pop_base)),
   c(time_role(pop_base), area_role(pop_base))
 )
 
-pop_totals <- pop_base
-
-# reduce the po_base to have all in the identified dimensions
-# run through each dimension and collapse
-pop_totals <- purrr::reduce(strata_dims, 
-                     function(acc, dm){
-                       labs <- dim_labels(acc, dm)
-                       new_group <- list("All" = labs)
-                       collapse_dim(acc, dim = dm, groups = new_group, strict = FALSE)
-                     }, 
-                     .init = pop_base
-)
-
-# for (dm in strata_dims) {
-#   labs <- dim_labels(pop_totals, dm)
-#   groups <- list("All" = labs)
-#   pop_totals <- collapse_dim(pop_totals, dim = dm, groups = groups)
-# }
+pop_totals <- if (length(strata_dims)) {
+  collapse_all(pop_base, dim = strata_dims)
+} else {
+  pop_base
+}
 
 pop_totals
 ```
@@ -168,8 +155,8 @@ ggplot() +
   ) +
   scale_y_continuous(labels = scales::label_comma()) +
   labs(
-    title = "Historical and Projected Population: Dallas, Tarrant, Travis",
-    subtitle = "Shaded ribbons show 95% projection intervals",
+    title = "Illustrative Historical and Projected Population",
+    subtitle = "Synthetic data; shaded ribbons show 95% projection intervals",
     x = "Year",
     y = "Population",
     color = "County",
