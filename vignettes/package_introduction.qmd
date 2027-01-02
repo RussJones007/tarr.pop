@@ -2,7 +2,7 @@
 title: "Introduction to tarr.pop"
 format: html
 execute:
-  cache: true
+  cache: false
 vignette: >
   %\VignetteIndexEntry{"Introduction to tarr.pop"}
   %\VignetteEngine{quarto::html}
@@ -91,7 +91,8 @@ should not be summed without care. By storing semantics with the cube,
 You can inspect the semantic metadata directly:
 
 ```{r}
-pop <- open_poparray("tdc_estimates_county")
+example_path <- system.file("extdata", "tdc_example.h5", package = "tarr.pop", mustWork = TRUE)
+pop <- open_poparray(filepath = example_path)
 
 names(dim_semantics(pop))
 dim_semantics(pop)$year
@@ -110,10 +111,11 @@ This section walks through a simple beginner workflow:
 
 ## Open a cube
 
-For this example, use the Texas Demographic Center county estimates cube.
+For this example, use the bundled Texas Demographic Center county estimates cube,
+which includes four counties for 2015–2018 and requires no configured cube store.
 
 ```{r}
-pop <- open_poparray("tdc_estimates_county")
+pop <- open_poparray(filepath = example_path)
 pop
 ```
 
@@ -137,14 +139,13 @@ head(dimnames(pop)[[area_role(pop)]])
 
 ## Filter to a smaller slice
 
-Suppose we want to compare Dallas, Tarrant, and Travis counties over the most
-recent five years in the cube.
+Suppose we want to compare Collin, Dallas, and Tarrant counties over the four years in the example cube.
 
 ```{r}
-target_counties <- c("Dallas", "Tarrant", "Travis")
+target_counties <- c("Collin", "Dallas", "Tarrant")
 
 recent_years <- dimnames(pop)[[time_role(pop)]] |>
-  tail(5)
+  tail(4)
 
 pop_small <- pop |>
   dplyr::filter(
@@ -163,19 +164,13 @@ data frame.
 
 The filtered cube still contains other demographic dimensions. To compare total
 population by county and year, collapse the remaining stratification dimensions
-to `"All"`.
+to a single total level, retaining the overlap and applicability checks.
 
 ```{r}
 strata_dims <- names(dimnames(pop_small)) |>
   setdiff(c(time_role(pop_small), area_role(pop_small)))
 
-pop_totals <- pop_small
-
-for (dm in strata_dims) {
-  labs <- dimnames(pop_totals)[[dm]]
-  groups <- stats::setNames(rep("All", length(labs)), labs)
-  pop_totals <- collapse_dim(pop_totals, dim = dm, groups = groups, strict = FALSE)
-}
+pop_totals <- collapse_all(pop_small, dim = strata_dims)
 
 pop_totals
 ```
@@ -204,7 +199,7 @@ ggplot(county_df, aes(x = year, y = population, color = area.name)) +
   scale_y_continuous(labels = scales::label_comma()) +
   labs(
     title = "Population comparison for three Texas counties",
-    subtitle = "Recent years from tdc_estimates_county",
+    subtitle = "Bundled TDC county estimates, 2015–2018",
     x = "Year",
     y = "Population",
     color = "County"
