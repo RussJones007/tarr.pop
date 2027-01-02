@@ -1,4 +1,4 @@
-name: Build source and Windows binary
+name: Build source and Windows binary with vignettes
 
 on:
   workflow_dispatch:
@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/windows-binary.yaml'
+      - 'vignettes/**'
 
 permissions:
   contents: read
@@ -31,23 +32,15 @@ jobs:
       - name: Install package dependencies
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          dependencies: '"hard"'
-          install-pandoc: 'false'
-          install-quarto: 'false'
+          dependencies: '"all"'
+          install-pandoc: 'true'
+          install-quarto: 'true'
 
       - name: Build source archive
         shell: pwsh
         run: |
-          R.exe CMD build --no-build-vignettes .
+          R.exe CMD build .
           if ($LASTEXITCODE -ne 0) { throw 'Source package build failed' }
-
-      - name: Upload source package
-        uses: actions/upload-artifact@v4
-        with:
-          name: tarr-pop-source
-          path: tarr.pop_*.tar.gz
-          if-no-files-found: error
-          retention-days: 30
 
       - name: Build Windows binary from source archive
         shell: pwsh
@@ -56,6 +49,41 @@ jobs:
           if (@($source).Count -ne 1) { throw 'Expected exactly one source archive' }
           R.exe CMD INSTALL --build $source.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Windows binary build failed' }
+
+      - name: Verify source and binary vignettes
+        shell: Rscript {0}
+        run: |
+          sources <- list.files(pattern = "^tarr[.]pop_.*[.]tar[.]gz$")
+          binaries <- list.files(pattern = "^tarr[.]pop_.*[.]zip$")
+          stopifnot(length(sources) == 1L, length(binaries) == 1L)
+          # Discover vignette inputs rather than hard-coding the count.
+          inputs <- list.files("vignettes", pattern = "[.](qmd|Rmd)$")
+          stopifnot(length(inputs) > 0L)
+          ids <- tools::file_path_sans_ext(inputs)
+          html <- paste0(ids, ".html")
+          source_entries <- utils::untar(sources[[1]], list = TRUE)
+          binary_entries <- utils::unzip(binaries[[1]], list = TRUE)$Name
+          require_entries <- function(expected, entries, archive) {
+            missing <- setdiff(expected, entries)
+            if (length(missing)) {
+              stop(archive, " missing: ", paste(missing, collapse = ", "))
+            }
+          }
+          require_entries(paste0("tarr.pop/inst/doc/", html), source_entries, "Source")
+          require_entries(paste0("tarr.pop/doc/", html), binary_entries, "Windows binary")
+          require_entries("tarr.pop/Meta/vignette.rds", binary_entries, "Windows binary")
+          index <- utils::vignette(package = "tarr.pop")$results
+          require_entries(ids, index[, "Item"], "Installed vignette index")
+          message("Verified ", length(ids), " rendered and indexed vignettes: ",
+                  paste(ids, collapse = ", "))
+
+      - name: Upload source package
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarr-pop-source
+          path: tarr.pop_*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload Windows binary
         uses: actions/upload-artifact@v4
@@ -118,4 +146,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "tarr.pop $version" \
-            --notes 'The .zip file is the Windows x64 binary built with R 4.6.0. The .tar.gz file is the R source package. Vignettes were not rendered for this build.'
+            --notes 'The .zip file is the Windows x64 binary built with R 4.6.0. The .tar.gz file is the R source package. Both archives include rendered package vignettes.'
